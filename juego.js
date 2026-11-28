@@ -568,6 +568,50 @@ function vHome(){
     )
   );
 }
+const cardKey = c => [c.q||"", c.a, c.b].join("|").toLowerCase().replace(/\s+/g," ").trim();
+async function exportMyCards(){
+  const list = myCards();
+  if (!list.length) return toast("Todavía no tenés cartas para exportar");
+  const name = "mis-cartas-lo-peor-de-dos.json";
+  const blob = new Blob([JSON.stringify({app:"lo-peor-de-dos", v:1, cartas:list}, null, 1)], {type:"application/json"});
+  try {
+    const file = new File([blob], name, {type:"application/json"});
+    if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:"Mis cartas"}); return; }
+  } catch(e){ if (e && e.name === "AbortError") return; }
+  const url = URL.createObjectURL(blob);
+  const a = h("a",{href:url, download:name}); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast("Archivo descargado");
+}
+function importMyCards(file){
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    const text = String(rd.result || "");
+    let incoming = null;
+    try {
+      const j = JSON.parse(text);
+      const arr = Array.isArray(j) ? j : (j && Array.isArray(j.cartas) ? j.cartas : null);
+      if (arr) incoming = arr.filter(c => c && typeof c.a === "string" && typeof c.b === "string" && c.a.trim() && c.b.trim())
+        .map(c => { const o = {a:c.a.trim(), b:c.b.trim()}; if (typeof c.q === "string" && c.q.trim()) o.q = c.q.trim(); if (typeof c.note === "string" && c.note.trim()) o.note = c.note.trim(); return o; });
+    } catch {}
+    if (!incoming) {
+      // Texto común: se revisa como si lo hubieras pegado
+      const r = parseCards(text);
+      if (!r.ok.length && !r.bad.length) return toast("No encontré cartas en ese archivo");
+      S.parsed = r; render(); toast("Revisá las cartas y tocá Guardar"); return;
+    }
+    const mine = myCards(); const seen = new Set(mine.map(cardKey));
+    const fresh = incoming.filter(c => { const k = cardKey(c); if (seen.has(k)) return false; seen.add(k); return true; });
+    saveMyCards(mine.concat(fresh));
+    const dup = incoming.length - fresh.length;
+    toast(fresh.length ? `${fresh.length} ${fresh.length===1?"carta importada":"cartas importadas"}${dup ? ` (${dup} ya estaban)` : ""}` : "Esas cartas ya estaban todas");
+    render();
+  };
+  rd.onerror = () => toast("No pude leer el archivo");
+  rd.readAsText(file);
+}
+
 function vMyCards(){
   const mine = myCards();
   const preview = S.parsed;
@@ -611,7 +655,15 @@ function vMyCards(){
         h("button",{class:"x", onclick:()=>{ const l = myCards(); l.splice(i,1); saveMyCards(l); render(); }, "aria-label":"Borrar carta"},"✕")))),
       h("button",{class:"link", onclick:()=>{ if (!S.confirmWipe){ S.confirmWipe = true; render(); setTimeout(()=>{ S.confirmWipe=false; render(); }, 4000); return; } S.confirmWipe=false; saveMyCards([]); render(); }},
         S.confirmWipe ? "¿Seguro? Tocá de nuevo para borrar todas" : "Borrar todas")
-    ) : null
+    ) : null,
+    h("div",{class:"panel"},
+      h("span",{class:"label"},"Pasar a otro dispositivo"),
+      h("p",{class:"small muted"},"Exportá tus cartas a un archivo, mandátelo (por WhatsApp o mail) y en el otro celu o compu tocá Importar. También sirve de copia de seguridad."),
+      h("div",{class:"row", style:"display:flex;gap:10px"},
+        h("button",{class:"ghost", style:"flex:1", disabled:!mine.length, onclick:exportMyCards},"Exportar"),
+        h("button",{class:"ghost", style:"flex:1", onclick:()=>document.getElementById("importFile").click()},"Importar")),
+      h("input",{type:"file", id:"importFile", accept:".json,.txt,application/json,text/plain", hidden:true, onchange:e=>{ importMyCards(e.target.files[0]); e.target.value=""; }})
+    )
   );
 }
 
