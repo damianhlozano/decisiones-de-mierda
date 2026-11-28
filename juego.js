@@ -83,10 +83,51 @@ const SAMPLES = [
   {a:"Que tu familia vea tu historial de búsqueda", b:"Que tu laburo vea tu galería de fotos"},
   {a:"Que el mate esté siempre frío", b:"Que la birra esté siempre caliente"},
 ];
+/* "Mis cartas": se guardan solo en este dispositivo */
+function myCards(){ try{ const v = JSON.parse(ls.get("dm_mycards") || "[]"); return Array.isArray(v) ? v.filter(c => c && c.a && c.b) : []; }catch{ return []; } }
+function saveMyCards(list){ ls.set("dm_mycards", JSON.stringify(list)); }
+function deckMode(){ const m = ls.get("dm_deckmode"); return ["mix","mine","base"].includes(m) ? m : "mix"; }
 function deck(){
-  const own = Array.isArray(window.CARTAS) ? window.CARTAS.filter(c => c && c.a && c.b) : [];
-  const list = own.length ? own : SAMPLES.map(c => ({...c, sample:true}));
-  return list.map((c,i) => ({key:i, q:c.q||"", a:c.a, b:c.b, note:c.note||"", sample:!!c.sample}));
+  const base = (Array.isArray(window.CARTAS) ? window.CARTAS.filter(c => c && c.a && c.b) : []).map((c,i) => ({...c, key:"b"+i}));
+  const mine = myCards().map((c,i) => ({...c, key:"m"+i}));
+  const mode = deckMode();
+  let list = mode === "mine" ? mine : mode === "base" ? base : base.concat(mine);
+  if (!list.length) list = base.length ? base : SAMPLES.map((c,i) => ({...c, key:"s"+i, sample:true}));
+  return list.map(c => ({key:c.key, q:c.q||"", a:c.a, b:c.b, note:c.note||"", sample:!!c.sample}));
+}
+
+/* Convierte texto pegado o dictado en cartas.
+   Separa cartas por renglón o por la palabra "otra".
+   Separa opciones por " / " o, si no hay, por la " o " más cercana al medio. */
+function parseCards(text){
+  const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  const clean = s => s.replace(/^[\s¿?¡!.,;:]+|[\s¿?¡!.,;:]+$/g, "");
+  const chunks = text.split(/\n+|\botra\b[.,;:]?/i).map(s => s.trim()).filter(Boolean);
+  const ok = [], bad = [];
+  for (const raw of chunks){
+    let t = raw.replace(/\s+/g, " ").trim(), q = "", note = "";
+    const noteM = t.match(/\s(?:frase|remate)[:,]?\s(.+)$/i);
+    if (noteM){ note = cap(clean(noteM[1])); t = t.slice(0, noteM.index); }
+    const qi = t.indexOf("¿");
+    if (qi > 0){ q = clean(t.slice(0, qi)); t = t.slice(qi); }
+    t = clean(t);
+    let a = "", b = "";
+    const slash = t.indexOf(" / ");
+    if (slash > 0){ a = t.slice(0, slash); b = t.slice(slash + 3); }
+    else {
+      const idx = []; const re = /\s[oOuU]\s/g; let m;
+      while ((m = re.exec(t))) idx.push(m.index);
+      if (idx.length){
+        const mid = t.length / 2;
+        const i = idx.reduce((best, x) => Math.abs(x - mid) < Math.abs(best - mid) ? x : best, idx[0]);
+        a = t.slice(0, i); b = t.slice(i + 3);
+      }
+    }
+    a = cap(clean(a)); b = cap(clean(b));
+    if (a && b) ok.push({q: q ? cap(q) + (/[.:…]$/.test(q) ? "" : "…") : "", a, b, note});
+    else bad.push(raw);
+  }
+  return {ok, bad};
 }
 function pickCard(used){
   const all = deck();
@@ -437,9 +478,9 @@ function render(){
   const active = ae && ae.id;
   let sel = null;
   if (active && ae.selectionStart != null) sel = [ae.selectionStart, ae.selectionEnd];
-  app.querySelectorAll("input[type=text][id]").forEach(i => S.form[i.id] = i.value);
+  app.querySelectorAll("input[type=text][id],textarea[id]").forEach(i => S.form[i.id] = i.value);
   app.replaceChildren(view());
-  app.querySelectorAll("input[type=text][id]").forEach(i => { if (S.form[i.id] != null) i.value = S.form[i.id]; });
+  app.querySelectorAll("input[type=text][id],textarea[id]").forEach(i => { if (S.form[i.id] != null) i.value = S.form[i.id]; });
   if (active){ const el = document.getElementById(active); if (el){ el.focus(); if (sel && el.setSelectionRange) try{ el.setSelectionRange(sel[0], sel[1]); }catch{} } }
 }
 function view(){
@@ -447,6 +488,7 @@ function view(){
     case "lobby": return vLobby();
     case "game": return vGame();
     case "local": return vLocal();
+    case "mycards": return vMyCards();
     default: return vHome();
   }
 }
@@ -509,7 +551,9 @@ function vHome(){
       lastCode && role === "client" ? h("button",{class:"link", onclick:()=>joinGame(lastCode)}, "Volver a la partida " + lastCode) : null,
       lastCode && role === "host" && ls.get("dm_host") ? h("button",{class:"link", onclick:resumeHost}, "Reabrir mi partida " + lastCode) : null
     ),
-    h("button",{class:"ghost", onclick:()=>{ if(!S.localNames) S.localNames = S.name?[S.name,""]:["",""]; S.local=null; S.view="local"; render(); }},"Jugar con un solo celu"),
+    h("div",{class:"row"},
+      h("button",{class:"ghost", style:"flex:1", onclick:()=>{ if(!S.localNames) S.localNames = S.name?[S.name,""]:["",""]; S.local=null; S.view="local"; render(); }},"Jugar con un solo celu"),
+      h("button",{class:"ghost", style:"flex:1", onclick:()=>{ S.view="mycards"; render(); window.scrollTo(0,0); }}, `Mis cartas (${myCards().length})`)),
     h("details",{class:"panel"},
       h("summary",{style:"cursor:pointer;font-weight:700"},"Cómo se juega"),
       h("ol",{style:"margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px"},
@@ -524,6 +568,53 @@ function vHome(){
     )
   );
 }
+function vMyCards(){
+  const mine = myCards();
+  const preview = S.parsed;
+  const mode = deckMode();
+  const baseN = Array.isArray(window.CARTAS) ? window.CARTAS.length : 0;
+  const modeChip = (k, label) => h("button",{class:"chip"+(mode===k?" on":""), onclick:()=>{ ls.set("dm_deckmode", k); render(); }, "aria-pressed":String(mode===k)}, label);
+  return h("div",{class:"stack", style:"gap:18px"},
+    h("div",{class:"top"}, h("button",{class:"link", onclick:()=>{ S.view="home"; S.parsed=null; render(); }},"← Volver"), h("span",{class:"muted"}, mine.length + (mine.length===1?" carta":" cartas"))),
+    h("h2",null,"Mis cartas"),
+    h("div",{class:"notice"},"Se guardan solo en este dispositivo, no se suben a ningún lado. Se usan cuando este celu es la mesa o en el modo un solo celu."),
+    h("div",{class:"panel"},
+      h("span",{class:"label"},"Con qué cartas se juega"),
+      h("div",{class:"chips"}, modeChip("mix", "Todas"), modeChip("mine", "Solo las mías"), modeChip("base", "Solo las del juego")),
+      h("span",{class:"small muted"}, `Del juego: ${baseN}. Tuyas: ${mine.length}.`)
+    ),
+    h("div",{class:"panel"},
+      h("label",{class:"label", for:"bulk"},"Agregar cartas"),
+      h("p",{class:"small muted"},"Una carta por renglón, o decí \"otra\" entre carta y carta si dictás con el micrófono del teclado. Las dos opciones se separan solas por la \"o\"; si sale mal, separalas con \" / \". Para el remate, decí \"frase\" y leelo."),
+      h("textarea",{id:"bulk", rows:"7", placeholder:"¿Ser mediocre en el laburo o en la cama?\nCada vez que salís, ¿perder las llaves o perder el celu?", oninput:onInput("bulk")}),
+      h("button",{class:"ghost", onclick:()=>{ const r = parseCards(S.form.bulk || ""); S.parsed = r; if (!r.ok.length && !r.bad.length) toast("Escribí o dictá alguna carta"); render(); }},"Revisar")
+    ),
+    preview && (preview.ok.length || preview.bad.length) ? h("div",{class:"panel"},
+      h("span",{class:"label"}, `Se van a agregar ${preview.ok.length}`),
+      preview.ok.map((c,i) => h("div",{class:"card", style:"transform:none"},
+        c.q ? h("p",{class:"q"}, c.q) : null,
+        h("div",{class:"opt"}, h("span",{class:"num n1"},"1"), h("p",null,c.a)),
+        h("div",{class:"opt"}, h("span",{class:"num n2"},"2"), h("p",null,c.b)),
+        c.note ? h("p",{class:"q", style:"font-style:italic"}, c.note) : null,
+        h("button",{class:"link", style:"align-self:flex-end;color:#6d6488", onclick:()=>{ preview.ok.splice(i,1); render(); }},"Quitar")
+      )),
+      preview.bad.length ? h("div",{class:"notice"}, "No pude separar las opciones de estas (agregá \" / \" entre las dos y revisá de nuevo):", h("ul",null, preview.bad.map(b => h("li",null,b)))) : null,
+      h("button",{class:"primary wide", disabled:!preview.ok.length, onclick:()=>{
+        saveMyCards(mine.concat(preview.ok)); toast(preview.ok.length === 1 ? "Carta guardada" : preview.ok.length + " cartas guardadas");
+        S.form.bulk = preview.bad.join("\n"); const ta = document.getElementById("bulk"); if (ta) ta.value = S.form.bulk;
+        S.parsed = null; render(); }}, "Guardar " + preview.ok.length)
+    ) : null,
+    mine.length ? h("div",{class:"panel"},
+      h("span",{class:"label"},"Guardadas"),
+      h("ul",{class:"players"}, mine.map((c,i) => h("li",null,
+        h("span",{class:"nm", style:"white-space:normal"}, (c.q ? c.q + " " : "") + "1) " + c.a + " · 2) " + c.b),
+        h("button",{class:"x", onclick:()=>{ const l = myCards(); l.splice(i,1); saveMyCards(l); render(); }, "aria-label":"Borrar carta"},"✕")))),
+      h("button",{class:"link", onclick:()=>{ if (!S.confirmWipe){ S.confirmWipe = true; render(); setTimeout(()=>{ S.confirmWipe=false; render(); }, 4000); return; } S.confirmWipe=false; saveMyCards([]); render(); }},
+        S.confirmWipe ? "¿Seguro? Tocá de nuevo para borrar todas" : "Borrar todas")
+    ) : null
+  );
+}
+
 function resumeHost(){
   if (!saveName() || !peerReady()) return;
   let saved = null; try{ saved = JSON.parse(ls.get("dm_host")); }catch{}
