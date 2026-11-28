@@ -1,11 +1,71 @@
 /* =====================================================================
-   MAZO DE CARTAS
+   MAZO DE CARTAS — Lo Peor de Dos
    Cada carta tiene:
-     q    → la parte de arriba (opcional), ej: "Cada vez que cojas…"
+     q    → la parte de arriba (opcional)
      a    → opción 1
      b    → opción 2
-     note → la frase de la franja amarilla (opcional), se muestra al revelar
-   Mientras esta lista esté vacía, el juego usa cartas de ejemplo.
+     note → un remate que aparece al revelar el resultado (opcional)
+   Para agregar una carta, copiá una línea y cambiá el texto.
    ===================================================================== */
 window.CARTAS = [
+  {a:"Decir \"te amo\" cada vez que estornudás", b:"Estornudar cada vez que alguien te dice \"te amo\""},
+  {a:"Vivir un año con tu suegra en tu casa", b:"Vivir un año vos en la casa de tu suegra"},
+  {a:"Solo poder comunicarte con audios de 5 minutos", b:"Recibir solo audios de 5 minutos de todo el mundo"},
+  {a:"Comer milanesa todos los días sin guarnición", b:"No volver a comer una milanesa nunca más"},
+  {a:"Que tu familia vea tu historial de búsqueda", b:"Que tu laburo vea tu galería de fotos", note:"Las dos te dejan sin cena de Navidad."},
+  {a:"Que el mate esté siempre frío", b:"Que la birra esté siempre caliente"},
+  {q:"Por un mes entero…", a:"Hablar solo en rima", b:"Cantar todo lo que decís"},
+  {a:"Que tu jefe te siga en todas las redes", b:"Que tu ex lea todos tus chats"},
+  {a:"Bañarte con agua fría todo el invierno", b:"Dormir sin ventilador todo el verano"},
+  {a:"Que todos tus bondis tarden una hora", b:"Pagar el triple de pasaje"},
+  {a:"Tener una piedrita en la zapatilla para siempre", b:"Tener siempre una media mojada"},
+  {a:"Ir a todos los cumples de 15 del barrio", b:"Organizar vos el cumple de 15 de tu sobrina"},
+  {q:"En cada asado al que vayas…", a:"Te toca lavar todo", b:"Te toca el pedazo más quemado"},
+  {a:"Que tu vieja te llame por videollamada cada vez que estás en el baño", b:"Que tu viejo te mande cadenas de WhatsApp todos los días"},
+  {a:"Tener que aplaudir cada vez que aterriza un avión en el que vas", b:"Que te aplaudan a vos cada vez que llegás a un lugar"},
+  {a:"Olvidarte siempre del nombre de la persona con la que estás saliendo", b:"Que la persona con la que salís se olvide siempre del tuyo"},
+  {a:"Que te dé hipo cada vez que mentís", b:"Que se te ponga la cara roja cada vez que alguien te miente"},
+  {a:"Ver todas las fotos de la previa del día siguiente", b:"No acordarte nunca de nada de la previa", note:"Spoiler: en las fotos sale todo."},
+  {a:"Que tu celular tenga siempre 3% de batería", b:"Que tu celular tenga siempre la pantalla rota"},
+  {q:"En tu próxima cita…", a:"Que aparezca tu ex a saludar", b:"Que aparezca tu vieja a saludar"},
+  {a:"Tener que contestar todo lo que te preguntan con total sinceridad", b:"No poder decir nunca más la verdad"},
+  {a:"Que cada vez que te sentás suene un pedo", b:"Que cada vez que te levantás suene una alarma"},
+  {a:"Hacer la fila del banco todos los lunes", b:"Atender el teléfono de un call center todos los viernes"},
+  {a:"Ser el que siempre maneja y no toma", b:"Ser el que siempre termina vomitando en el auto"},
+  {a:"Que tus viejos se muden a la casa de al lado", b:"Que tu ex se mude a la casa de al lado"},
+  {q:"Por el resto de tu vida…", a:"Solo poder ver películas dobladas al mexicano", b:"Solo poder ver películas con subtítulos desfasados"},
+  {a:"Tener la voz de un relator de fútbol", b:"Tener la risa de una gaviota"},
+  {a:"Que cada vez que entrás a un lugar suene tu canción de cancha", b:"Que cada vez que te vas suene música triste de violín"},
+  {a:"Que tu jefe sea tu ex", b:"Que tu empleado sea tu ex"},
+  {a:"Mandar un audio hablando mal de alguien a ese alguien", b:"Mandarlo al grupo de la familia"},
+  {a:"No poder usar más el celular en el baño", b:"No poder usar más el celular en la cama"},
+  {a:"Tener que bailar cada vez que suena una cumbia", b:"No poder bailar nunca más"},
+  {a:"Ganar la lotería y no poder contárselo a nadie", b:"Que todos crean que ganaste la lotería y no tener un mango"},
+  {q:"Durante un año…", a:"Que tu ropa interior te quede siempre un talle chica", b:"Que te quede siempre tres talles grande"},
+  {a:"Tener que explicarle a tu abuela qué es un meme todos los días", b:"Tener que explicarle a tu sobrino de 8 años qué hacías vos a su edad"},
+  {a:"Comer una cucharada de mayonesa cada vez que decís una mala palabra", b:"No poder decir más malas palabras", note:"Ya sabemos quién eligió la mayonesa."},
+  {a:"Que te vean llorando en una película de Disney", b:"Que te vean cantando solo en el auto"},
+  {a:"Que cada foto que te saquen salga movida", b:"Que en cada foto que te saquen salgas con los ojos cerrados"},
+  {a:"Estar siempre 20 minutos tarde", b:"Estar siempre una hora antes"},
+  {a:"Que tu pareja tenga un fetiche con los pies", b:"Que tu pareja tenga un fetiche con disfrazarse de dinosaurio"},
+  {q:"En la cama…", a:"Que se te escape el nombre de tu ex", b:"Que a tu pareja se le escape el nombre de su ex"},
+  {a:"Que tus viejos te escuchen teniendo sexo", b:"Escuchar vos a tus viejos teniendo sexo", note:"No hay respuesta correcta. Solo terapia."},
+  {a:"Que cada vez que tengas sexo empiece a sonar el himno", b:"Que cada vez que tengas sexo se prenda la tele en el noticiero"},
+  {a:"Tener sexo solo una vez al año pero espectacular", b:"Tenerlo todos los días pero aburridísimo"},
+  {a:"Que tu pareja te deje por tu mejor amigo", b:"Que tu mejor amigo deje de hablarte por tu pareja"},
+  {a:"Ser famoso por un video porno", b:"Ser famoso por un video tropezándote en la calle"},
+  {a:"Descubrir que tu pareja tiene un OnlyFans", b:"Que tu pareja descubra que vos tenés uno"},
+  {a:"Que todos los mensajes que mandás borracho se publiquen en tu historia", b:"Que se los manden automáticamente a tu jefe"},
+  {a:"Despertarte siempre con resaca sin haber tomado", b:"Tomar todo lo que quieras pero sin que te haga efecto"},
+  {a:"Que tu pareja cante mal todo el día", b:"Que tu pareja cuente chistes malos todo el día"},
+  {q:"Para siempre…", a:"Oler a cebolla", b:"Que todo te huela a cebolla"},
+  {a:"Tener que usar ojotas con medias en tu casamiento", b:"Tener que usar traje en la playa todo el verano"},
+  {a:"Que se te caiga el celular al inodoro una vez por mes", b:"Que se te caiga el celular a la parrilla una vez por año"},
+  {a:"Perder la final del Mundial por un penal tuyo", b:"No volver a ver un Mundial nunca más"},
+  {a:"Que tu equipo descienda", b:"Que tu equipo salga campeón pero el de tu cuñado también"},
+  {a:"Tener que hacerle el aguante a un equipo que odiás", b:"No poder ir nunca más a la cancha"},
+  {a:"Ser el único sobrio en una fiesta de borrachos", b:"Ser el único borracho en una reunión de trabajo"},
+  {a:"Que te pidan siempre plata prestada y nunca te la devuelvan", b:"Tener que pedirla vos y que todos se enteren"},
+  {q:"En el grupo de WhatsApp de la familia…", a:"Que te nombren administrador", b:"Que te dejen afuera y te enteres por tu primo"},
+  {a:"Que en tu velorio pongan reggaetón", b:"Que en tu velorio lean tus chats en voz alta", note:"Cualquiera de las dos, al menos va a haber gente."},
 ];

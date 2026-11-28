@@ -1,4 +1,4 @@
-# Decisiones de Mierda
+# Lo Peor de Dos
 
 Juego de fiesta para jugar desde varios celus, sin registrarse.
 

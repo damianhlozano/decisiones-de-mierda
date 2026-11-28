@@ -1,6 +1,6 @@
 "use strict";
 /* =====================================================================
-   Decisiones de Mierda — versión sin cuentas.
+   Lo Peor de Dos — versión sin cuentas.
    Los celus se conectan directo entre sí (WebRTC vía PeerJS).
    El celu que crea la partida es la "mesa": guarda el estado y se lo
    manda a los demás. Los demás solo mandan acciones (votar, apostar…).
@@ -52,6 +52,28 @@ function outcome(c1, c2){
 const isCorrect = (out, guess) => out === guess || (out === "E" && (guess === "M1" || guess === "M2"));
 const outcomeLabel = o => o==="E" ? "Empate" : (GUESSES[o]?.label || "—");
 
+/* Modos de juego */
+const MODES = {
+  guess:    {label:"Adivinar",                desc:"Uno por ronda apuesta qué votó el grupo. Si acierta, suma un punto."},
+  free:     {label:"Sin puntos",              desc:"Solo votan, ven qué eligió cada uno y discuten. Nadie adivina."},
+  oveja:    {label:"Modo oveja",              desc:"Toman los que votaron lo mismo que la mayoría: tantos sorbos como votos juntó la mayoría."},
+  distinto: {label:"No te hagas el distinto", desc:"Toman los que votaron lo de la minoría: tantos sorbos como votos juntó la mayoría."},
+};
+const DRINK_NOTE = "Con o sin alcohol, como quieran. Si empatan, todos toman 2.";
+// quién toma y cuánto, según el modo
+function drinksFor(mode, picks){
+  const d = {};
+  if (mode !== "oveja" && mode !== "distinto") return d;
+  const ids = Object.keys(picks);
+  const c1 = ids.filter(id => picks[id] === 1).length, c2 = ids.length - c1;
+  if (!ids.length) return d;
+  if (c1 === c2){ ids.forEach(id => d[id] = 2); return d; }
+  const maj = c1 > c2 ? 1 : 2, majCount = Math.max(c1, c2);
+  const who = mode === "oveja" ? maj : 3 - maj;
+  ids.forEach(id => { if (picks[id] === who) d[id] = majCount; });
+  return d;
+}
+
 /* ================= cartas ================= */
 const SAMPLES = [
   {a:"Decir \"te amo\" cada vez que estornudás", b:"Estornudar cada vez que alguien te dice \"te amo\""},
@@ -76,7 +98,7 @@ function pickCard(used){
 }
 
 /* ================= estado ================= */
-const PREFIX = "decisiones-de-mierda-dm1-";
+const PREFIX = "lo-peor-de-dos-v1-";
 const S = {
   view: "home",          // home | lobby | game | local
   pid: ls.get("dm_pid") || (() => { const p = "p" + Math.random().toString(36).slice(2,10); ls.set("dm_pid", p); return p; })(),
@@ -106,7 +128,7 @@ function resetNet(){
 
 /* ---------- mesa (host) ---------- */
 function newGame(code){
-  return { code, hostId:S.pid, target:S.target, status:"lobby", round:0, guesserId:null,
+  return { code, hostId:S.pid, target:S.target, mode:"guess", status:"lobby", round:0, guesserId:null,
            card:null, used:[], guess:null, votes:{}, scores:{}, result:null,
            players:[{id:S.pid, name:S.name, on:true, joinedAt:now()}] };
 }
@@ -198,6 +220,9 @@ function applyAction(pid, a){
     case "target":
       if (isHostP && G.status === "lobby") G.target = Math.max(1, Math.min(50, a.n|0));
       break;
+    case "mode":
+      if (isHostP && G.status === "lobby" && MODES[a.m]) G.mode = a.m;
+      break;
     case "start":
       if (isHostP && G.status === "lobby" && G.players.length >= 2) startRound(true);
       break;
@@ -208,11 +233,13 @@ function applyAction(pid, a){
       if (G.status === "playing" && pid === G.guesserId && GUESSES[a.k]) G.guess = a.k;
       break;
     case "reveal": {
-      if (G.status !== "playing" || !G.guess) break;
+      const guessMode = (G.mode || "guess") === "guess";
+      if (G.status !== "playing" || (guessMode && !G.guess)) break;
       const present = G.players.map(p => p.id);
       const vs = present.filter(id => G.votes[id]);
       const allIn = present.every(id => G.votes[id]);
-      if (!(pid === G.guesserId && allIn) && !(isHostP && vs.length)) break;
+      const canReveal = guessMode ? (pid === G.guesserId && allIn) : allIn;
+      if (!canReveal && !(isHostP && vs.length)) break;
       doReveal();
       break;
     }
@@ -220,7 +247,7 @@ function applyAction(pid, a){
       if (G.status === "reveal" || (G.status === "playing" && isHostP)) startRound(false);
       break;
     case "lobby":
-      if (isHostP && G.status === "over"){ G.status = "lobby"; G.round = 0; G.card = null; G.guess = null; G.votes = {}; G.result = null; G.scores = {}; G.guesserId = null; }
+      if (isHostP && (G.status === "over" || (G.mode || "guess") !== "guess")){ G.status = "lobby"; G.round = 0; G.card = null; G.guess = null; G.votes = {}; G.result = null; G.scores = {}; G.guesserId = null; }
       break;
     case "kick":
       if (isHostP && a.id !== G.hostId) removePlayer(a.id, true);
@@ -246,6 +273,7 @@ function startRound(first){
   const {card, used} = pickCard(G.used);
   G.card = card; G.used = used;
   G.votes = {}; G.guess = null; G.result = null;
+  if ((G.mode || "guess") !== "guess") G.guesserId = null;
   G.status = "playing";
 }
 function doReveal(){
@@ -255,6 +283,11 @@ function doReveal(){
   const vals = Object.values(picks);
   const c1 = vals.filter(v => v === 1).length, c2 = vals.filter(v => v === 2).length;
   const out = outcome(c1, c2);
+  if ((G.mode || "guess") !== "guess"){
+    G.result = {c1, c2, outcome:out, picks, drinks:drinksFor(G.mode, picks)};
+    G.status = "reveal";
+    return;
+  }
   const correct = isCorrect(out, G.guess);
   const g = G.guesserId;
   if (G.scores[g] == null) G.scores[g] = 0;
@@ -368,7 +401,7 @@ document.addEventListener("visibilitychange", () => {
 function localStart(){
   const names = (S.localNames||[]).map(n => n.trim()).filter(Boolean);
   if (names.length < 2){ toast("Agregá al menos 2 jugadores"); return; }
-  S.local = { players: names.map(n => ({name:n, score:0})), target:S.target, gi:0, used:[], round:0 };
+  S.local = { players: names.map(n => ({name:n, score:0})), target:S.target, mode:S.localMode || "guess", gi:0, used:[], round:0 };
   localNext(true);
 }
 function localNext(first){
@@ -377,7 +410,7 @@ function localNext(first){
   const {card, used} = pickCard(L.used);
   L.card = card; L.used = used; L.round++;
   L.votes = {}; L.guess = null;
-  L.queue = L.players.map((_,i)=>i).filter(i => i !== L.gi);
+  L.queue = L.players.map((_,i)=>i).filter(i => L.mode !== "guess" || i !== L.gi);
   L.phase = "card";
   render();
 }
@@ -385,7 +418,12 @@ function localReveal(){
   const L = S.local;
   const vals = Object.values(L.votes);
   const c1 = vals.filter(v=>v===1).length, c2 = vals.filter(v=>v===2).length;
-  const out = outcome(c1,c2), correct = isCorrect(out, L.guess);
+  const out = outcome(c1,c2);
+  if (L.mode !== "guess"){
+    L.result = {c1, c2, outcome:out, picks:{...L.votes}, drinks:drinksFor(L.mode, L.votes)};
+    L.phase = "reveal"; render(); return;
+  }
+  const correct = isCorrect(out, L.guess);
   if (correct) L.players[L.gi].score++;
   L.result = {c1,c2,outcome:out,correct};
   L.phase = (correct && L.players[L.gi].score >= L.target) ? "over" : "reveal";
@@ -430,10 +468,19 @@ function targetPicker(onPick, current, disabled){
   );
 }
 
+function modePicker(onPick, current){
+  return h("div",{class:"stack"},
+    h("span",{class:"label"},"Modo de juego"),
+    h("div",{class:"chips"},
+      Object.entries(MODES).map(([k,m]) => h("button",{class:"chip"+(current===k?" on":""), onclick:()=>onPick(k), "aria-pressed":String(current===k)}, m.label))),
+    h("span",{class:"small muted"}, MODES[current].desc, (current==="oveja"||current==="distinto") ? " " + DRINK_NOTE : "")
+  );
+}
+
 function logo(){
   return h("div",{class:"logo"},
-    h("h1",{class:"a"},"Decisiones"),
-    h("h1",{class:"b"},"de mierda"),
+    h("h1",{class:"a"},"Lo peor"),
+    h("h1",{class:"b"},"de dos"),
     h("p",{class:"tag"},"Todos eligen en secreto. Uno adivina qué votó el grupo.")
   );
 }
@@ -472,6 +519,7 @@ function vHome(){
         h("li",null,"Si acierta, suma un punto. Después adivina el siguiente."),
         h("li",null,"\"Todos\" es solo si fue unánime. Si hay empate, gana cualquier apuesta de \"Mayoría\"."),
       ),
+      h("p",{class:"small muted"},"Otros modos: Sin puntos, Modo oveja (toma la mayoría) y No te hagas el distinto (toma la minoría). Se eligen al crear la partida."),
       h("p",{class:"small muted"}, nCards ? `Mazo: ${nCards} cartas.` : "Mazo: cartas de ejemplo (todavía no se cargaron las del juego).")
     )
   );
@@ -486,8 +534,8 @@ function resumeHost(){
 
 function shareLink(){
   const url = location.origin + location.pathname + "#" + net.code;
-  const text = "Sumate a Decisiones de Mierda, código " + net.code;
-  if (navigator.share){ navigator.share({title:"Decisiones de Mierda", text, url}).catch(()=>{}); return; }
+  const text = "Sumate a Lo Peor de Dos, código " + net.code;
+  if (navigator.share){ navigator.share({title:"Lo Peor de Dos", text, url}).catch(()=>{}); return; }
   navigator.clipboard?.writeText(url).then(() => toast("Link copiado"), () => toast(url));
 }
 
@@ -527,11 +575,13 @@ function vLobby(){
     ),
     host
       ? h("div",{class:"panel"},
-          targetPicker(n => act({t:"target", n}), G.target),
+          modePicker(m => act({t:"mode", m}), G.mode || "guess"),
+          (G.mode || "guess") === "guess" ? targetPicker(n => act({t:"target", n}), G.target) : null,
           h("button",{class:"primary wide", onclick:()=>act({t:"start"}), disabled:G.players.length<2}, G.players.length<2 ? "Esperando jugadores…" : "Empezar")
         )
       : h("div",{class:"panel"},
-          h("p",null,"Se juega a ", h("b",null,G.target), G.target===1?" punto.":" puntos."),
+          h("p",null,"Modo: ", h("b",null, MODES[G.mode || "guess"].label), ". ", MODES[G.mode || "guess"].desc),
+          (G.mode || "guess") === "guess" ? h("p",null,"Se juega a ", h("b",null,G.target), G.target===1?" punto.":" puntos.") : null,
           h("p",{class:"muted"},"Esperando que ", h("b",null,nameOf(G.hostId)), " arranque la partida…")
         )
   );
@@ -567,7 +617,9 @@ function vGame(){
   if (!G) return vLobby();
   if (G.status === "over") return vOver();
   const iGuess = G.guesserId === S.pid;
-  const head = h("div",{class:"stack"}, topBar(), scoreStrip(G.players, G.scores, G.target, G.guesserId));
+  const guessMode = (G.mode || "guess") === "guess";
+  const head = h("div",{class:"stack"}, topBar(),
+    guessMode ? scoreStrip(G.players, G.scores, G.target, G.guesserId) : h("span",{class:"label"}, MODES[G.mode].label + " · ronda " + G.round));
   if (G.status === "reveal") return h("div",{class:"stack", style:"gap:18px"}, head, cardView(G.card), vReveal());
 
   const votedIds = G.players.filter(p => G.votes[p.id]).map(p => p.id);
@@ -580,7 +632,15 @@ function vGame(){
   const vb = voteButtons(myVote, n => act({t:"vote", n}));
 
   let panel;
-  if (iGuess){
+  if (!guessMode){
+    panel = h("div",{class:"panel"},
+      h("p",{style:"font-weight:700"},"¿Qué preferís vos?"),
+      vb,
+      h("p",{class:"small muted"}, myVote ? `Votaste la ${myVote}. Podés cambiar hasta que se revele.` : "Nadie ve tu voto hasta el final."),
+      progress,
+      h("button",{class:"primary wide", onclick:()=>act({t:"reveal"}), disabled:!allIn}, allIn ? "Ver qué votaron" : "Esperando votos…")
+    );
+  } else if (iGuess){
     panel = h("div",{class:"panel"},
       h("div",{class:"role"}, h("span",{class:"who"},"Te toca adivinar")),
       h("p",{style:"font-weight:700"},"1. ¿Qué preferís vos?"),
@@ -603,7 +663,7 @@ function vGame(){
     );
   }
   const hostTools = isHost() ? h("div",{class:"row", style:"justify-content:center"},
-    (G.guess && votedIds.length && !allIn) ? h("button",{class:"link", onclick:()=>act({t:"reveal"})},"Revelar sin esperar a todos") : null,
+    ((G.guess || !guessMode) && votedIds.length && !allIn) ? h("button",{class:"link", onclick:()=>act({t:"reveal"})},"Revelar sin esperar a todos") : null,
     h("button",{class:"link", onclick:()=>act({t:"next"})},"Cambiar carta / saltar turno")
   ) : null;
   return h("div",{class:"stack", style:"gap:18px"}, head, cardView(G.card), panel, hostTools);
@@ -625,7 +685,33 @@ function resultBlock(r, guesserName, nameFn){
   );
 }
 
+function drinkBlock(r, mode, nameFn){
+  const total = r.c1 + r.c2;
+  const drinks = Object.entries(r.drinks || {});
+  const drinking = mode === "oveja" || mode === "distinto";
+  return h("div",{class:"panel result"},
+    h("div",{class:"verdict"}, !total ? "Sin votos" : r.outcome==="E" ? "¡Empate!" : r.outcome==="T1"||r.outcome==="T2" ? "¡Unánime!" : "Ganó la " + (r.c1 > r.c2 ? 1 : 2)),
+    total ? h("div",{class:"split", role:"img", "aria-label":`${r.c1} votaron la 1, ${r.c2} votaron la 2`},
+      r.c1 ? h("div",{class:"s1", style:`flex-grow:${r.c1}`}, "1 · " + r.c1) : null,
+      r.c2 ? h("div",{class:"s2", style:`flex-grow:${r.c2}`}, "2 · " + r.c2) : null
+    ) : null,
+    h("div",{class:"votelist"},
+      Object.entries(r.picks || {}).map(([id,c]) => h("div",null, h("span",{class:"num n"+c, style:"width:26px;height:26px;font-size:.9rem"}, c), h("span",null,nameFn(id))))),
+    drinking ? (drinks.length
+      ? h("div",{class:"stack", style:"width:100%"},
+          h("span",{class:"label"}, r.outcome==="E" ? "Empate: todos toman 2" : "Toman"),
+          h("ul",{class:"players"}, drinks.map(([id,n]) => h("li",null, h("span",{class:"nm"}, nameFn(id)), h("span",{class:"pts"}, n + (n===1?" sorbo":" sorbos"))))))
+      : h("p",{class:"muted"},"Esta vez no toma nadie.")) : null
+  );
+}
+
 function vReveal(){
+  if ((G.mode || "guess") !== "guess") return h("div",{class:"stack", style:"gap:14px"},
+    drinkBlock(G.result, G.mode, nameOf),
+    G.card?.note ? h("p",{class:"quip"}, G.card.note) : null,
+    h("button",{class:"primary wide", onclick:()=>act({t:"next"})},"Siguiente carta"),
+    isHost() ? h("button",{class:"link", onclick:()=>act({t:"lobby"})},"Terminar y volver a la sala") : null
+  );
   const ids = G.players.map(p => p.id);
   const nextG = ids[(ids.indexOf(G.guesserId) + 1) % ids.length];
   return h("div",{class:"stack", style:"gap:14px"},
@@ -683,16 +769,20 @@ function vLocal(){
         )),
         h("button",{class:"ghost", onclick:()=>{ names.push(""); render(); }},"+ Agregar jugador")
       ),
-      h("div",{class:"panel"}, targetPicker(n=>{ S.target=n; render(); }, S.target)),
+      h("div",{class:"panel"},
+        modePicker(m=>{ S.localMode=m; render(); }, S.localMode || "guess"),
+        (S.localMode || "guess") === "guess" ? targetPicker(n=>{ S.target=n; render(); }, S.target) : null),
       h("button",{class:"primary wide", onclick:localStart},"Empezar")
     );
   }
   const G1 = L.players[L.gi];
-  const strip = h("div",{class:"scorestrip"}, L.players.map((p,i)=>h("span",{class:i===L.gi?"guesser":""}, p.name, h("b",null,p.score+"/"+L.target))));
+  const lguess = L.mode === "guess";
+  const strip = lguess ? h("div",{class:"scorestrip"}, L.players.map((p,i)=>h("span",{class:i===L.gi?"guesser":""}, p.name, h("b",null,p.score+"/"+L.target))))
+                       : h("span",{class:"label"}, MODES[L.mode].label);
 
   if (L.phase === "card") return h("div",{class:"stack", style:"gap:18px"}, back, strip, cardView(L.card),
     h("div",{class:"panel"},
-      h("div",{class:"role"}, h("span",{class:"label"},"Adivina"), h("span",{class:"who"}, G1.name)),
+      lguess ? h("div",{class:"role"}, h("span",{class:"label"},"Adivina"), h("span",{class:"who"}, G1.name)) : null,
       h("p",{class:"muted"},"Lean la carta. Ahora cada uno vota a escondidas."),
       h("button",{class:"primary wide", onclick:()=>{ L.phase="pass"; render(); }},"Empezar a votar")
     ),
@@ -700,6 +790,9 @@ function vLocal(){
 
   if (L.phase === "pass"){
     const vi = L.queue[0];
+    if (vi == null && !lguess) return h("div",{class:"pass"},
+      h("div",{class:"who"},"Ya votaron todos"),
+      h("button",{class:"primary", onclick:localReveal},"Ver qué votaron"));
     const who = vi == null ? G1.name : L.players[vi].name;
     return h("div",{class:"pass"},
       h("p",{class:"muted"},"Pasale el celu a"),
@@ -726,6 +819,10 @@ function vLocal(){
     ));
   const r = {...L.result, guess:L.guess, picks:{...L.votes}};
   const lname = i => L.players[i]?.name || "?";
+  if (L.phase === "reveal" && !lguess) return h("div",{class:"stack", style:"gap:18px"}, back, strip, cardView(L.card),
+    drinkBlock(L.result, L.mode, lname),
+    L.card.note ? h("p",{class:"quip"}, L.card.note) : null,
+    h("button",{class:"primary wide", onclick:()=>{ localNext(); window.scrollTo(0,0); }},"Siguiente carta"));
   if (L.phase === "reveal") return h("div",{class:"stack", style:"gap:18px"}, back, strip, cardView(L.card),
     resultBlock(r, G1.name, lname),
     L.card.note ? h("p",{class:"quip"}, L.card.note) : null,
